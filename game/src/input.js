@@ -1,88 +1,66 @@
-// Keyboard and mouse state for the human player. The match reads held keys
-// every step and asks about fresh presses (edges) for passes, shots and menu
-// keys, so a held button never fires twice.
+// Keyboard and mouse input: a single state object the match reads each frame.
 
-const KEY_BINDINGS = {
-  up: ['ArrowUp', 'KeyW'],
-  down: ['ArrowDown', 'KeyS'],
-  left: ['ArrowLeft', 'KeyA'],
-  right: ['ArrowRight', 'KeyD'],
-  sprint: ['ShiftLeft', 'ShiftRight'],
-  pass: ['KeyJ', 'KeyZ'],
-  shoot: ['KeyK', 'KeyX'],
-  switchPlayer: ['KeyQ', 'KeyE', 'KeyL', 'KeyC'],
-  pause: ['KeyP'],
-  mute: ['KeyM'],
-  confirm: ['Enter', 'Space'],
-};
+export function createInput(canvas) {
+  const keys = new Set();
+  const input = {
+    keys,
+    pointer: { x: 0, y: 0, clicked: false },
+    passPressed: false,
+    shootPressed: false,
+    moveVector() {
+      let x = 0;
+      let y = 0;
+      if (keys.has('a') || keys.has('arrowleft')) x -= 1;
+      if (keys.has('d') || keys.has('arrowright')) x += 1;
+      if (keys.has('w') || keys.has('arrowup')) y -= 1;
+      if (keys.has('s') || keys.has('arrowdown')) y += 1;
+      const len = Math.hypot(x, y) || 1;
+      return { x: x / len, y: y / len, active: x !== 0 || y !== 0 };
+    },
+    sprinting() {
+      return keys.has('shift');
+    },
+    consumeClick() {
+      const was = input.pointer.clicked;
+      input.pointer.clicked = false;
+      return was;
+    },
+    consumePass() {
+      const was = input.passPressed;
+      input.passPressed = false;
+      return was;
+    },
+    consumeShoot() {
+      const was = input.shootPressed;
+      input.shootPressed = false;
+      return was;
+    },
+  };
 
-export class Input {
-  constructor(element) {
-    this.held = new Set();
-    this.edges = new Set();
-    this.mouse = { x: 0, y: 0, down: false, clicked: false, inside: false };
-    this.element = element;
+  window.addEventListener('keydown', (event) => {
+    const key = event.key.toLowerCase();
+    if (key.startsWith('arrow') || key === ' ') event.preventDefault();
+    if (!event.repeat) {
+      if (key === 'j' || key === 'p') input.passPressed = true;
+      if (key === 'k' || key === ' ') input.shootPressed = true;
+    }
+    keys.add(key);
+  });
+  window.addEventListener('keyup', (event) => {
+    keys.delete(event.key.toLowerCase());
+  });
 
-    window.addEventListener('keydown', (event) => {
-      if (event.repeat) return;
-      this.held.add(event.code);
-      this.edges.add(event.code);
-      if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
-    });
-    window.addEventListener('keyup', (event) => {
-      this.held.delete(event.code);
-    });
-    window.addEventListener('blur', () => {
-      this.held.clear();
-    });
+  canvas.addEventListener('pointermove', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    input.pointer.x = ((event.clientX - rect.left) / rect.width) * canvas.width;
+    input.pointer.y = ((event.clientY - rect.top) / rect.height) * canvas.height;
+  });
+  canvas.addEventListener('pointerdown', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    input.pointer.x = ((event.clientX - rect.left) / rect.width) * canvas.width;
+    input.pointer.y = ((event.clientY - rect.top) / rect.height) * canvas.height;
+    input.pointer.clicked = true;
+  });
 
-    element.addEventListener('pointermove', (event) => {
-      const rect = element.getBoundingClientRect();
-      this.mouse.x = event.clientX - rect.left;
-      this.mouse.y = event.clientY - rect.top;
-      this.mouse.inside = true;
-    });
-    element.addEventListener('pointerdown', (event) => {
-      this.mouse.down = true;
-      this.mouse.clicked = true;
-      const rect = element.getBoundingClientRect();
-      this.mouse.x = event.clientX - rect.left;
-      this.mouse.y = event.clientY - rect.top;
-    });
-    window.addEventListener('pointerup', () => {
-      this.mouse.down = false;
-    });
-    element.addEventListener('pointerleave', () => {
-      this.mouse.inside = false;
-    });
-  }
-
-  /** True while any key of the named action is held down. */
-  isDown(action) {
-    return KEY_BINDINGS[action].some((code) => this.held.has(code));
-  }
-
-  /** True only on the step where a key of the named action went down. */
-  wasPressed(action) {
-    return KEY_BINDINGS[action].some((code) => this.edges.has(code));
-  }
-
-  /** The movement direction the keys ask for, as a unit vector (or zero). */
-  moveVector() {
-    let x = 0;
-    let y = 0;
-    if (this.isDown('left')) x -= 1;
-    if (this.isDown('right')) x += 1;
-    if (this.isDown('up')) y -= 1;
-    if (this.isDown('down')) y += 1;
-    if (x === 0 && y === 0) return { x: 0, y: 0 };
-    const length = Math.hypot(x, y);
-    return { x: x / length, y: y / length };
-  }
-
-  /** Call once per rendered frame, after the match has read the edges. */
-  endFrame() {
-    this.edges.clear();
-    this.mouse.clicked = false;
-  }
+  return input;
 }

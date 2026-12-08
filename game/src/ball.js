@@ -1,81 +1,93 @@
-// The ball: a point with a ground position, a height for lifted shots, a spin
-// for the drawing, and an owner when a player has it at his feet. The match
-// decides goals and restarts; the ball only knows how to fly, roll and bounce.
-import { BALL } from './config.js';
+// The ball: rolling physics, wall bounces, goal detection and kick actions
+// (dribble touches, passes that lead a teammate, and shots that can rise).
 
-export class Ball {
-  constructor() {
-    this.x = 0;
-    this.y = 0;
-    this.z = 0;
-    this.vx = 0;
-    this.vy = 0;
-    this.vz = 0;
-    this.spin = 0;
-    this.owner = null; // the Player dribbling it, or null while it is free
-    this.lastTouch = -1; // team index that played it last, for restarts
-    this.trapDelay = 0; // seconds after a kick before anyone can trap it
-    this.onBounce = null; // optional callback, wired to the sound engine
-  }
+import { BALL_RADIUS, PITCH } from './config.js';
 
-  /** Put the ball somewhere, dead still and ownerless. */
-  place(x, y) {
-    this.x = x;
-    this.y = y;
-    this.z = 0;
-    this.vx = 0;
-    this.vy = 0;
-    this.vz = 0;
-    this.owner = null;
-    this.trapDelay = 0;
-  }
+export function createBall() {
+  return {
+    x: PITCH.width / 2,
+    y: PITCH.height / 2,
+    vx: 0,
+    vy: 0,
+    z: 0,        // height off the grass for driven shots
+    vz: 0,
+    radius: BALL_RADIUS,
+    owner: null, // player currently dribbling it
+    freeTimer: 0,
+  };
+}
 
-  /** Kick it: a ground velocity and, for a lifted ball, a vertical one. */
-  strike(vx, vy, vz, team) {
-    this.vx = vx;
-    this.vy = vy;
-    this.vz = vz;
-    this.owner = null;
-    this.lastTouch = team;
-    this.trapDelay = 0.22;
-  }
+export function resetBall(ball) {
+  ball.x = PITCH.width / 2;
+  ball.y = PITCH.height / 2;
+  ball.vx = 0;
+  ball.vy = 0;
+  ball.z = 0;
+  ball.vz = 0;
+  ball.owner = null;
+  ball.freeTimer = 0;
+}
 
-  /** Ground speed in metres a second, ignoring any height. */
-  groundSpeed() {
-    return Math.hypot(this.vx, this.vy);
-  }
+export function kickBall(ball, from, tx, ty, power, lift = 0) {
+  const dx = tx - from.x;
+  const dy = ty - from.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  ball.vx = (dx / dist) * power;
+  ball.vy = (dy / dist) * power;
+  ball.vz = lift;
+  ball.owner = null;
+  ball.freeTimer = 0.22;
+  ball.x = from.x + (dx / dist) * (from.radius + BALL_RADIUS + 2);
+  ball.y = from.y + (dy / dist) * (from.radius + BALL_RADIUS + 2);
+}
 
-  /** True while the ball is up in the air. */
-  airborne() {
-    return this.z > 0.05 || this.vz > 0;
-  }
+// Pass to a teammate, led a little so he can run onto it.
+export function passBall(ball, from, mate, audio) {
+  kickBall(ball, from, mate.x + mate.vx * 0.28, mate.y + mate.vy * 0.28, 430);
+  from.cooldown = 0.25;
+  audio.kick(0.4);
+}
 
-  /** Move one step: roll with drag, fall with gravity, bounce on the turf. */
-  update(dt) {
-    if (this.owner !== null) return;
-    if (this.trapDelay > 0) this.trapDelay -= dt;
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
-    const keep = Math.pow(BALL.rollDrag, dt);
-    this.vx *= keep;
-    this.vy *= keep;
-    if (this.groundSpeed() < 0.08) {
-      this.vx = 0;
-      this.vy = 0;
-    }
-    if (this.z > 0 || this.vz > 0) {
-      this.vz -= BALL.gravity * dt;
-      this.z += this.vz * dt;
-      if (this.z <= 0) {
-        this.z = 0;
-        if (Math.abs(this.vz) > 2.2) {
-          this.vz = -this.vz * BALL.bounceKeep;
-          if (this.onBounce !== null) this.onBounce();
-        } else {
-          this.vz = 0;
-        }
-      }
-    }
-    this.spin += this.groundSpeed() * dt * 1.4;
+// Shoot at a point of the goal mouth; stronger from closer range.
+export function shootBall(ball, from, goalX, goalY, audio) {
+  const dist = Math.hypot(goalX - from.x, goalY - from.y);
+  const power = Math.min(860, 430 + dist * 0.75);
+  kickBall(ball, from, goalX, goalY, power, Math.min(260, dist * 0.42));
+  from.cooldown = 0.4;
+  audio.kick(1);
+}
+
+// Returns 'home' or 'away' when the ball crosses a line inside the goal
+// mouth (that side's goal was scored INTO, so the other side scores),
+// 'out' when it leaves the pitch elsewhere, else null.
+export function stepBall(ball, dt) {
+  ball.freeTimer = Math.max(0, ball.freeTimer - dt);
+  if (ball.owner) {
+    const o = ball.owner;
+    ball.x = o.x + o.face * (o.radius + BALL_RADIUS - 1);
+    ball.y = o.y + 4;
+    ball.vx = o.vx;
+    ball.vy = o.vy;
+    return null;
   }
+  ball.x += ball.vx * dt;
+  ball.y += ball.vy * dt;
+  const friction = Math.pow(0.42, dt);
+  ball.vx *= friction;
+  ball.vy *= friction;
+  if (ball.z > 0 || ball.vz > 0) {
+    ball.z += ball.vz * dt;
+    ball.vz -= 900 * dt;
+    if (ball.z <= 0) { ball.z = 0; ball.vz = 0; }
+  }
+  const midY = PITCH.height / 2;
+  const inMouth = Math.abs(ball.y - midY) < PITCH.goalWidth / 2;
+  const left = PITCH.margin - PITCH.goalDepth;
+  const right = PITCH.width - PITCH.margin + PITCH.goalDepth;
+  if (ball.x < left && inMouth) return 'away';
+  if (ball.x > right && inMouth) return 'home';
+  if (ball.x < PITCH.margin - 14 || ball.x > PITCH.width - PITCH.margin + 14) return 'out';
+  if (ball.y < PITCH.margin - 8) { ball.y = PITCH.margin - 8; ball.vy = Math.abs(ball.vy); }
+  if (ball.y > PITCH.height - PITCH.margin + 8) { ball.y = PITCH.height - PITCH.margin + 8; ball.vy = -Math.abs(ball.vy); }
+  return null;
 }
