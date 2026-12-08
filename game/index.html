@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Meadow League Soccer</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #14181f; overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* The scoreboard bar: the two clubs, the score, the clock, the state of play. */
+  #scoreboard { display: flex; align-items: center; gap: 14px; height: 50px; padding: 0 16px; background: #1d232e; color: #f2f5f7; box-sizing: border-box; }
+  #home-name { background: #d92b3a; }
+  #away-name { background: #2456d6; }
+  .club { font-weight: 800; font-size: 15px; padding: 5px 10px; border-radius: 6px; letter-spacing: 0.04em; white-space: nowrap; }
+  #score { font-weight: 900; font-size: 22px; min-width: 118px; text-align: center; letter-spacing: 0.03em; }
+  #match-clock { font-weight: 800; font-size: 20px; color: #f5c542; min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+  #phase-label { font-weight: 600; font-size: 13px; color: #9aa7b4; letter-spacing: 0.08em; white-space: nowrap; }
+  #controls-hint { margin-left: auto; font-size: 12.5px; color: #9aa7b4; white-space: nowrap; overflow: hidden; }
+  #game { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header id="scoreboard">
+  <span class="club" id="home-name">CRIMSON COMETS</span>
+  <span id="score">COM 0 — 0 ROV</span>
+  <span id="match-clock">0:00</span>
+  <span class="club" id="away-name">AZURE ROVERS</span>
+  <span id="phase-label">MEADOW CUP</span>
+  <span id="controls-hint">Arrows/WASD move · J pass/tackle · K shoot/slide · Shift sprint · Q switch · P pause · M sound</span>
+</header>
+<canvas id="game" width="1280" height="720" aria-label="Meadow League Soccer: a seven-a-side football game, Crimson Comets against Azure Rovers"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
